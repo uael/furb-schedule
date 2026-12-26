@@ -1,0 +1,28 @@
+# The kit schedule: work that begins at a time
+
+`agent.py` holds the jobs and their timers, `look.py` knows the clock on the wall by `when()`, and `check.py` plays that.
+
+| Question | Decision | Weight, and the strongest other |
+|---|---|---|
+| Who holds a job | The session that set it, in `me.jobs`, with one timer for each. The daemon wakes for it with no window, and a restart keeps it | 90. All in `main` (60): each run of another agent is then a message between two, and the copy of a list. `cron` or `launchd` (15): they outlive the session and nobody finds them |
+| A copy of an agent | It has none of the jobs | 95. It takes them along (0): each one runs twice |
+| A session that was ended | Its timers rest too, so its job comes late, at the next word to it, and `/schedule` leaves it out | 70. It wakes by itself (55): who let it rest said that nobody uses it |
+| What was missed, as in a night with the machine off | One run, which says how late it is. A span counts on from the run that was due, so it never drifts | 90. Each missed run (20): a morning with thirty times the same work. None (45): the work of that day is lost in silence |
+| Two runs before the agent read the first | Of words one stands open, and the next one begins only once it is answered. Of a def each thing that it found stands there | 92. Both words (25): each is read and paid. One finding (0): the def gave the later ones away, and nobody ever reads them |
+| What needs no judgment | A def in place of the words: it runs with no model and wakes one by what it returns | 90. Words alone (50): a look every 20 minutes at something that seldom changes is 72 paid replies a day |
+| The least span | A minute for words, a second for a def | 80. None (40): each run is a paid reply, and a typing error is dear |
+| An end by itself, as after 30 days elsewhere | None. `/schedule` shows each job, and `x` there or `stop("job1")` ends it | 80. An end after a month (45): a session lives for months, and the work would stop in silence |
+| Who hears of it | `/schedule` has each job and how its last run ended. In the talk people read what the agent says of it, and by itself one thing alone: that a job failed three times over half an hour and nobody repaired it, once. What a def gave wakes the agent, and a fault only when it is a new one | 86 for more: of a job that a person asked for people read in one plain row that it was set and each run that wakes a model, with what it is for in its own words. `_asked()` told it from work of the agents by whose words the program followed. That is not built again. Each job in the room (0): half a day of rows `job16 found something`, with which a person can do nothing. The same in a paler ink (40): it is still a row that he reads. The agent says it when it likes (50): nobody knows why it began to work. The words that a def found (20): they are written for the agent, and a cut one tinted the rows below it |
+| The next time | `python3` on the machine, by `time.mktime` for each day | 92. Days of 86,400 s (0): nine becomes eight at the end of the summer time. The zone in the sandbox (20): it has no table of zones |
+| A time that python3 does not give | It is asked again every 10 minutes, and told to nobody | 85 for telling it once. The job ends (40): one bad moment of the machine ends the work of months |
+| He goes back to before a run | Not looked at in this furb: `me.jobs` is that of then, with times that are over | 85 for: what comes once is over, and what comes again goes on from now. It runs again (30): what it did outside stands already |
+| How a run with words ended | The answer that the agent owes for it: it is asked again until it gives one, so none looks as if it still ran. That of a def is what it returned, or its fault | 86 was for the last words that the agent said before it came to rest, when a word by a verb (55) could be forgotten. The reply alone, done or failed (40): he wants to know what came of it |
+| Where a window reads the jobs | `$FURB_PROJECT/jobs/<session>`, which `look.py` writes when something changed and reads for each window. A def that looks each second writes nothing for a look in vain | 88 for one open call with a state, with each time as seconds from it. A file that `look()` reads (60): it lags, and a guest reads it by another way. The answer of `/schedule` (30): it is as old as the last question |
+| Paused, and what was due meanwhile | Nothing is made up for. What comes once still comes at the next word, late | 84. One late run, as after a night off (50): who paused it wanted none |
+| `schedule(now="job1")` | It leaves the next run where it was, also of what comes once | 85. It counts on from now (45): the work of nine o'clock moves for a try |
+| What came once | The last five stay in the view with how they ended | 80. Gone at once (40): he never sees what came of the work of the night |
+| What a press does in the view | A press chooses a job, and its row then has three acts: enter runs it now, `p` pauses it, `x` ends it. An end asks once more | 85. A list of the three over the view (70): one more step for each. Buttons on each row (55): the words that he reads get lost between them |
+| By month, or a line of cron | Not offered. `at="2026-12-28 09:00"` gives a day, and the agent sets the next one in that run | 60 for `every=month`, once somebody asks |
+
+- What `every` and `at` take is said by each refusal, `FORMS`, and `_span()` and `_days()` alone read them. `month` begins as `mon` does, so a day is matched by its own name.
+- A case that must not wait takes seconds: a def with `every="2s"`. In `check.py` `w.go("+7200")` lets two hours go by.

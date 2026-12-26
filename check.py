@@ -1,0 +1,110 @@
+"""What the kit schedule holds, each with its planted fault. In the folder of furb: PYTHONPATH=check uv run -q --no-project -p 3.14 --with pyte python -B ../furb-schedule/check.py"""
+import json, pathlib, sys
+import kit, play
+
+HERE = str(pathlib.Path(__file__).resolve().parent)
+def owed(w): return next(id for id in w.heap.furb.asks)
+def kept(w): return [job for file in (w.folder / "home/project/jobs").iterdir() for job in json.loads(file.read_text())]
+
+def wakes(w):
+  """Words come at their hour on the clock of the person, again and again, and the answer is how the run ended"""
+  assert "It is job1" in w.go("made = await schedule('Read the issues', every='day', at='09:00'); print('It is', made)")
+  assert "Read the issues" not in w.go("+25000")
+  assert "Read the issues" in w.go("+7200")
+  w.go(f"answer('Two are new', '{owed(w)}')")
+  assert "ended: Two are new" in w.go("await schedule()")
+  assert "Read the issues" in w.go("+86400")
+  assert "When?" in w.go("await schedule('Pay', every='month', at='09:00')"), "a month is no Monday"
+
+def found(w):
+  """A def of the agent runs with no model, and wakes it only with what it returns, also after a compact"""
+  w.go("async def news():\n  return (await read('a.txt')).strip() or None")
+  w.go("await schedule(news, every='5s')")
+  w.go("forget()")
+  assert "#turn" not in w.go("+20")
+  w.put("a.txt", "it came")
+  assert "news() gives: it came" in w.go("+5")
+
+def late(w):
+  """What was missed while the machine was off comes once"""
+  w.go("await schedule('Look', every='20m')")
+  w.now += 9000
+  w.step("clock")
+  w.settle()
+  assert w.past().count("minutes late") == 1 and len(w.heap.furb.asks) == 1
+
+def pauses(w):
+  """Paused it does not come, after that nothing is made up for, and its end is its end"""
+  w.go("await schedule('Look', every='20m')")
+  w.go("/pause('job1')")
+  assert "Look" not in w.go("+5000") and kept(w)[0]["paused"]
+  w.go("/resume('job1')")
+  assert "Look" not in w.go("+600")
+  assert "Look\n" in w.go("+1200")
+  w.go("/stop('job1')")
+  assert not kept(w)
+
+def fails(w):
+  """A job that fails says nothing to people until it did so three times, and then once"""
+  w.go("def looks(): raise ValueError('no net')")
+  w.go("await schedule(looks, every='40m')")
+  assert "looks() failed: no net" in w.go("+2400") and not w.said
+  w.go("+2400")
+  assert not w.said
+  w.go("+9600")
+  assert len(w.said) == 1 and "failed 3 times" in w.said[0], w.said
+
+def knows(w):
+  """From its start an agent has its jobs by name, each with what comes, when, and how it ended"""
+  w.go("await schedule('Read the issues', every='day', at='09:00')")
+  w.go("forget()")
+  assert "Read the issues, day at 09:00" in w.go("print(jobs_now['job1']['what'], jobs_now['job1']['when'], sep=', ')")
+
+def copied(w):
+  """A copy of the agent takes none of its jobs"""
+  w.go("await schedule('Look', every='20m')")
+  w.step("set", "me.of = 'a'; asks.clear()")  # as crates/furb-daemon/src/work.rs says it
+  w.settle()
+  assert "Look" not in w.go("+5000") and "Nothing is planned" in w.go("print(await schedule())")
+  w.go("await schedule('Its own', every='20m')")
+  w.step("set", "me.cwd = '/b'")
+  assert "Its own" in w.go("+5000")
+
+LAWS = {
+  knows: ("{id: _job(id) for id in me.jobs}", "_line('job1')"),
+  wakes: ('time.localtime(at).tm_wday in days): return at', 'time.localtime(at).tm_wday in days): return after + 60'), found: ("else str(got)", "else 'nothing'"),
+  late: ("late > 120", "late > 99999"), pauses: ('kind == "resume" and job["due"]', 'kind == "resume" and not job["due"]'), fails: ("bad[0] > 2", "bad[0] > 0"), copied: ('me.jobs_of == (of := vars(me).get("of", ""))', "True"),
+}
+WINDOW = """schedule real 9 | /schedule has what begins by itself and when, how the last run ended, and a press starts, pauses or ends it
+model await schedule("Read the new issues", every="weekdays", at="09:00"); say("I read them each weekday")
+model answer("Two issues are new", [*asks][0])
+open
+see/60 model.py
+type Read them each weekday
+key enter
+see/30 I read them each weekday
+type /schedule
+key enter
+see/20 not run yet
+see weekdays at 09:00
+press Read the new issues
+wait 1
+see not run yet
+key enter
+see/30 Two issues are new
+press p pause
+see/20 paused
+press p resume
+gone/20 paused
+press x end it
+see It never runs again
+key enter
+see/20 Nothing is planned
+key esc
+see Run now “Read the new issues”
+gone schedule(now"""
+
+if __name__ == "__main__":
+  only = sys.argv[1:]
+  kit.prove(HERE, {law: plant for law, plant in LAWS.items() if not only or law.__name__ in only}, files={"a.txt": ""})
+  if not only or "planned" in only: play.prove(HERE, {"planned": (WINDOW, ('"await schedule(now={id})"', '"schedule"'))})
