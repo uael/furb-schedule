@@ -14,6 +14,7 @@ async def schedule(what="", every="", at="", after="", now=""):
     if now not in me.jobs: raise Refused(f"No job is called {now}: {', '.join(me.jobs) or 'none is set'}")
     return _begins(now)
   if not what: return "\n".join(_line(id) for id in me.jobs) or "Nothing is planned"
+  if (said := re.fullmatch(r"\s*(?:await\s+)?(\w+)(?:\(\))?\s*", str(what))) and callable(names.get(said[1])): what = names[said[1]]  # words that only name or call a def mean it
   own = callable(what)
   if own and names.get(what.__name__) is not what: raise Refused("The def must stand under its own name, so that it is found again after a compact")
   span, days = _span(after or every), _days(every)
@@ -23,8 +24,7 @@ async def schedule(what="", every="", at="", after="", now=""):
   if every and span and span < (1 if own else 60): raise Refused("Words come at most once a minute. For more give a def, which needs no model")
   me.jobs_made += 1
   id = f"job{me.jobs_made}"
-  form = " ".join([*[f"every {every}" if span else every] * bool(every), *["once"] * (not every), *[f"after {after}"] * bool(after), *[f"at {at}"] * bool(at)])
-  job = {"what": what.__name__ if own else str(what), "own": own, "about": (what.__doc__ or "").split("\n")[0] if own else "", "form": form, "every": span if every else 0,
+  job = {"what": what.__name__ if own else str(what), "own": own, "about": (what.__doc__ or "").split("\n")[0] if own else "", "every": span if every else 0,
     "once": not every, "days": days, "date": date, "clock": time_ and [int(n) for n in time_.groups()[3:]], "due": loop.time() + span if span else None, "run": None, "bad": None}
   if time_: await _next(job)
   me.jobs[id] = job
@@ -48,12 +48,25 @@ async def _next(job):
   if job["clock"]: job["due"] = await shield(call("look", __name__, "when", [now, job["clock"], job["days"], job["date"]]))
   else: job["due"] += job["every"] * max(1, int((now - job["due"]) // job["every"]) + 1)
 
+def _form(job):
+  """When it comes, as a person says it."""
+  at = " at {:02}:{:02}".format(*job["clock"]) if job["clock"] else ""
+  if job["once"]: return "once" + (f" on {job['date'][2]} {time.strftime('%B', (2000, job['date'][1], 1, 0, 0, 0, 0, 1, -1))}" if job["date"] else "") + at
+  if days := sorted(job["days"] or ()):
+    *names_, last = [WEEK[n].capitalize() for n in days]
+    return "each " + ("day" if len(days) == 7 else "weekday" if days == [*range(5)] else f"{', '.join(names_)}{' and ' * bool(names_)}{last}") + at
+  left, parts = job["every"], []
+  for one, name in (86400, "day"), (3600, "hour"), (60, "minute"), (1, "second"):
+    n, left = divmod(left, one)
+    if n: parts.append(f"{n} {name}" + "s" * (n > 1))
+  return "every " + re.sub(r"^1 (\w+)$", r"\1", " ".join(parts))
+
 def _at(then): return time.strftime("%a %d %B at %H:%M", time.localtime(then))
 def _runs(job): return bool(job["run"]) and job["run"][1] is None
 
 def _job(id):
   job, run = me.jobs[id], me.jobs[id]["run"]
-  return {"what": job["what"] + "()" * job["own"], "when": job["form"], "next": "paused" if id in held else _at(job["due"]) if job["due"] else "over"} | (
+  return {"what": job["what"] + "()" * job["own"], "when": _form(job), "next": "paused" if id in held else _at(job["due"]) if job["due"] else "over"} | (
     {} if not run else {"last": "runs now" if _runs(job) else f"{_at(run[0])}, {'failed' if run[3] else 'ended'}: {shorten(run[2], 300) or 'with no word'}"})
 
 def _line(id):
@@ -86,10 +99,15 @@ def _begins(id, late=0):
   job["run"] = [loop.time(), None, "", False]
   if not job["own"]:
     note = f", {int(late // 60)} minutes late, since nothing ran here then" * (late > 120)
-    a = ask(str, f"{job['what']}\n[{id}, {job['form']}{note}. Answer with how it ended, in one plain line for people, or Refused(why)]", me.name)
+    a = ask(str, f"{job['what']}\n[{id}, {_form(job)}{note}. Answer with how it ended, in one plain line for people, or Refused(why)]", me.name)
     job["ask"], a.program = a.id, ""
-  start(_ends, id, job)
+  _runs_on(id, job)
   _keep()
+
+def _runs_on(id, job):
+  def run(): return _ends(id, job)
+  run.__module__ = id  # start() names its task so, and a newer text of the kit ends only those with the name of the kit
+  start(run)
 
 async def _ends(id, job):
   """How a run ends. What a def finds wakes the agent, and so does a fault that is new."""
@@ -121,7 +139,7 @@ def _keep():
 
 async def _save():
   while n := len(unsaved):
-    rows = [{key: job[key] for key in ("what", "own", "about", "form", "due", "run")} | {"id": id, "paused": id in held} for id, job in me.jobs.items()]
+    rows = [{key: job[key] for key in ("what", "own", "about", "due", "run")} | {"id": id, "form": _form(job), "paused": id in held} for id, job in me.jobs.items()]
     try: await shield(call("look", __name__, "keep", [rows]))
     finally: del unsaved[:n]
 
@@ -149,9 +167,11 @@ def _copied():
 
 @on("begin")
 def _again(*_):
+  live = {one.get_name() for one in asyncio.all_tasks()}
   for id, job in me.jobs.items():
-    if _runs(job) and not job["own"] and job["ask"] in calls: start(_ends, id, job)
-    elif _runs(job): job["run"][1:] = loop.time(), "furb began anew while it ran", True
+    if _runs(job) and id not in live:
+      if not job["own"] and job["ask"] in calls: _runs_on(id, job)
+      else: job["run"][1:] = loop.time(), "furb began anew while it ran", True
     _times(id)
 
 _again()

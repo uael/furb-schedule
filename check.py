@@ -25,6 +25,24 @@ def found(w):
   w.put("a.txt", "it came")
   assert "news() gives: it came" in w.go("+5")
 
+def called(w):
+  """Words that only name or call a def of the agent are that def, so no model is asked, and all others stay words"""
+  w.go("def news(): return 'it came'\nfor one in 'news', 'await news()', 'olds()': await schedule(one, every='1h')")
+  got = w.go("+3600")
+  assert got.count("news() gives: it came") == 2 and "olds()\n[job3" in got and len(w.heap.furb.asks) == 1, got
+
+def renewed(w):
+  """A run goes on while a newer text of the kit comes, with words also over a compact, and ends with what its def or its answer gives"""
+  w.go("async def long():\n  await asyncio.sleep(60)\n  return 'it held'\nfor one in long, 'Look': await schedule(one, every='1h')")
+  w.go("+3601")
+  name = next(iter(w.kits))
+  for _ in "12": w.step("set", w.loads(name, (w.kits[name] / "agent.py").read_text()))
+  assert "long() gives: it held" in w.go("+60")
+  w.go("forget()")
+  w.go(f"answer('All is well', '{owed(w)}')")
+  got = w.go("print(await schedule())")
+  assert "ended: it held" in got and "ended: All is well" in got and "anew" not in w.past(), got
+
 def late(w):
   """What was missed while the machine was off comes once"""
   w.go("await schedule('Look', every='20m')")
@@ -58,7 +76,12 @@ def knows(w):
   """From its start an agent has its jobs by name, each with what comes, when, and how it ended"""
   w.go("await schedule('Read the issues', every='day', at='09:00')")
   w.go("forget()")
-  assert "Read the issues, day at 09:00" in w.go("print(jobs_now['job1']['what'], jobs_now['job1']['when'], sep=', ')")
+  assert "Read the issues, each day at 09:00" in w.go("print(jobs_now['job1']['what'], jobs_now['job1']['when'], sep=', ')")
+
+def says(w):
+  """When a job comes stands there as a person says it, for each way to give it"""
+  for words, form in {"every='weekdays', at='09:00'": "each weekday at 09:00", "every='mon,thu,sat', at='7:05'": "each Monday, Thursday and Saturday at 07:05", "every='1h30m'": "every 1 hour 30 minutes", "every='1h'": "every hour", "every='2 days'": "every 2 days", "at='2030-02-03 17:30'": "once on 3 February at 17:30", "after='20m'": "once"}.items():
+    assert f", {form}: Look. Next: " in w.go(f"await schedule('Look', {words})"), form
 
 def copied(w):
   """A copy of the agent takes none of its jobs"""
@@ -73,10 +96,12 @@ def copied(w):
 LAWS = {
   knows: ("{id: _job(id) for id in me.jobs}", "_line('job1')"),
   wakes: ('time.localtime(at).tm_wday in days): return at', 'time.localtime(at).tm_wday in days): return after + 60'), found: ("else str(got)", "else 'nothing'"),
-  late: ("late > 120", "late > 99999"), pauses: ('kind == "resume" and job["due"]', 'kind == "resume" and not job["due"]'), fails: ("bad[0] > 2", "bad[0] > 0"), copied: ('me.jobs_of == (of := vars(me).get("of", ""))', "True"),
+  renewed: [("run.__module__ = id", "pass"), ("and id not in live", ""), ("_runs_on(id, job)\n      else", "pass\n      else")],
+  called: ("callable(names.get(said[1]))", "None"),
+  late: ("late > 120", "late > 99999"), pauses: ('kind == "resume" and job["due"]', 'kind == "resume" and not job["due"]'), fails: ("bad[0] > 2", "bad[0] > 0"), copied: ('me.jobs_of == (of := vars(me).get("of", ""))', "True"), says: ('"s" * (n > 1)', '""'),
 }
-WINDOW = """schedule real 9 | /schedule has what begins by itself and when, how the last run ended, and a press starts, pauses or ends it
-model await schedule("Read the new issues", every="weekdays", at="09:00"); say("I read them each weekday")
+WINDOW = r"""schedule real 9 | /schedule has what begins by itself and when, how the last run ended, and a press starts, pauses or ends it
+model def spent_today():\n  "What the day cost"\nawait schedule(spent_today, every="day", at="19:00")\nawait schedule("Read the new issues", every="weekdays", at="09:00"); say("I read them each weekday")
 model answer("Two issues are new", [*asks][0])
 open
 see/60 model.py
@@ -86,7 +111,8 @@ see/30 I read them each weekday
 type /schedule
 key enter
 see/20 not run yet
-see weekdays at 09:00
+see each weekday at 09:00
+see What the day cost   not run yet
 press Read the new issues
 wait 1
 see not run yet
@@ -99,7 +125,7 @@ gone/20 paused
 press x end it
 see It never runs again
 key enter
-see/20 Nothing is planned
+gone/20 Read the new issues
 key esc
 see Run now “Read the new issues”
 gone schedule(now"""
