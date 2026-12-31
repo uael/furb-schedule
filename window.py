@@ -12,12 +12,12 @@ def called(r): return r.about or (r.what.replace("_", " ") if r.own else r.what)
 def comes(r):
   """Its plan as he would say it, where there is room, and the time that is left."""
   left = max(0, (r.due or 0) - me.now)
-  return [(r.form * (me.width >= 80), "dim"), ("  over" if over(r) else "  paused" if r.paused else f"  in {left // 86400:.0f} days" if left > 172800 else f"  in {seconds(left)}", "faint" if over(r) else "warn" if r.paused else "")]
+  return [(r.form * (me.width >= 80), "dim"), ("  over" if over(r) else "  paused" if r.paused or r.of["does"] == "paused" else f"  in {left // 86400:.0f} days" if left > 172800 else f"  in {seconds(left)}", "faint" if over(r) else "warn" if r.paused else "")]
 
 def ended(r):
   """What came of the last run."""
   if not r.run: return "not run yet", "faint"
-  return ("runs now", "accent") if runs(r) else (r.run[2] or "it said nothing", "bad" if r.run[3] else "dim")
+  return ("runs now", "accent") if runs(r) else (r.run[2] or "no message", "bad" if r.run[3] else "dim")
 
 class Schedule(Sheet):
   reads = True
@@ -33,7 +33,7 @@ class Schedule(Sheet):
     yield text((f"{r.id} of {r.of['name']}" + f", {r.what}()" * r.own + f", {r.form}" * (me.width < 80) + f", next {clock(r.due)}" * bool(r.due and not r.paused), "faint"))
   def does(self, r):
     act = lambda code, did: lambda: run(code, to=r.of["id"], id=r.id, says=f"{did} “{short(called(r), 60)}”")
-    ends = ("x", "take it away" if over(r) else "end it", act("stop({id})", "Take away") if over(r) else lambda: self.asks(f"End “{short(called(r), 60)}”? It never runs again", lambda _: act("stop({id})", "End")()))
+    ends = ("x", "remove it" if over(r) else "end it", act("stop({id})", "Remove") if over(r) else lambda: self.asks(f"End “{short(called(r), 60)}”? It never runs again", lambda _: act("stop({id})", "End")()))
     now = [("enter", "run it again" if over(r) else "run it now", act("await schedule(now={id})", "Run now"))] * (not runs(r))
     return [*now, *[("p", "resume" if r.paused else "pause", act(*("resume({id})", "Go on with") if r.paused else ("pause({id})", "Pause")))] * (not over(r)), ends]
   def plans(self, said):
@@ -43,5 +43,5 @@ class Schedule(Sheet):
 
 @command
 def schedule(what: str = ""):
-  """What begins by itself and when, and how each last run ended. With words: plan it"""
+  """See what is scheduled and how it went, or schedule something new: /schedule read the new issues each weekday at nine"""
   one("Schedule").plans(what) if what else show_view("Schedule")

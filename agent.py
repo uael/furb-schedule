@@ -1,7 +1,9 @@
 """schedule: begins work at a time, once or again and again, such as each weekday at 9 or in an hour."""
 import re
-FIRST = {"jobs_now": lambda: not _copied() and {id: _job(id) for id in me.jobs}}
-vars(me).update({"jobs": {}, "jobs_made": 0, "jobs_of": vars(me).get("of", "")} | vars(me))  # by name: what, when, and how the last run ended. Only plain values, so they cross a compact. jobs_of: the source of the agent whose jobs they are
+async def NOW():
+  if not _copied() and me.jobs: yield "# What I began for later\nawait schedule()"
+if "sets_up" not in __builtins__: FIRST = {"jobs_now": lambda: schedule() if not _copied() and me.jobs else None}  # for furb 0.5
+vars(me).update({"jobs": {}, "jobs_made": 0, "jobs_kept": "", "jobs_of": vars(me).get("of", "")} | vars(me))  # by name: what, when, and how the last run ended. Only plain values, so they cross a compact. jobs_of: the source of the agent whose jobs they are
 WEEK = "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"
 FORMS = 'every="20m", every="weekdays", at="09:00", every="mon,thu", at="09:00", or once by after="20m", at="17:30" or at="2026-12-28 09:00"'
 timers, unsaved = {}, []
@@ -66,7 +68,8 @@ def _runs(job): return bool(job["run"]) and job["run"][1] is None
 
 def _job(id):
   job, run = me.jobs[id], me.jobs[id]["run"]
-  return {"what": job["what"] + "()" * job["own"], "when": _form(job), "next": "paused" if id in held else _at(job["due"]) if job["due"] else "over"} | (
+  said = job["what"] + "()" * job["own"]
+  return {"what": said if job["due"] or _runs(job) else shorten(said, 200), "when": _form(job), "next": "paused" if {"", id} & held else _at(job["due"]) if job["due"] else "over"} | (
     {} if not run else {"last": "runs now" if _runs(job) else f"{_at(run[0])}, {'failed' if run[3] else 'ended'}: {shorten(run[2], 300) or 'with no word'}"})
 
 def _line(id):
@@ -81,7 +84,7 @@ def _times(id):
 
 async def _go(id):
   timers[id], job = asyncio.current_task(), me.jobs[id]
-  while job["due"] and id not in held:
+  while job["due"] and not {"", id} & held:
     await asyncio.sleep(max(0, job["due"] - loop.time()))
     if _copied(): return
     late = loop.time() - job["due"]
@@ -105,22 +108,28 @@ def _begins(id, late=0):
   _keep()
 
 def _runs_on(id, job):
-  def run(): return _ends(id, job)
-  run.__module__ = id  # start() names its task so, and a newer text of the kit ends only those with the name of the kit
-  start(run)
+  async def run(): program.set(""); await _ends(id, job)
+  task = loop.create_task(run(), name=id)  # a newer text of the kit ends only those with the name of the kit
+  task.add_done_callback(lambda _: task.cancelled() and _over(id, job, "furb cut it off, since it computed for too long"), context=task.get_context())
 
 async def _ends(id, job):
-  """How a run ends. What a def finds wakes the agent, and so does a fault that is new."""
-  run, before = job["run"], job.get("said")
+  run = job["run"]
   try:
     if job["own"]:
       program.set(id)  # so it is held to what holds the programs of the agent
-      if inspect.isawaitable(got := names[job["what"]]()): got = await got
+      if not callable(own := names.get(job["what"])): raise Refused(f"{job['what']}() is gone from your memory. Write it again or turn on the skill that brings it, then schedule(now={id!r}) runs it")
+      if inspect.isawaitable(got := own()): got = await got
     else: got = await shield(calls[job["ask"]])
     run[2] = "" if got is None else str(got)
   except (Exception, asyncio.CancelledError) as x:
     if asyncio.current_task().cancelling(): raise
     run[2:] = " ".join(str(x).split()) or type(x).__name__, True
+  _over(id, job)
+
+def _over(id, job, cut=""):
+  """How a run ends. What a def finds wakes the agent, and so does a fault that is new."""
+  run, before = job["run"], job.get("said")
+  if cut: run[2:] = cut, True
   if _copied(): return
   run[1], job["said"] = loop.time(), run[2]
   if job["own"] and run[2] and not (run[3] and run[2] == before): tell(id, f"{job['what']}() {'failed' if run[3] else 'gives'}: {run[2]}", "reply")
@@ -140,18 +149,24 @@ def _keep():
 async def _save():
   while n := len(unsaved):
     rows = [{key: job[key] for key in ("what", "own", "about", "due", "run")} | {"id": id, "form": _form(job), "paused": id in held} for id, job in me.jobs.items()]
-    try: await shield(call("look", __name__, "keep", [rows]))
+    if a := calls.get(me.jobs_kept): await asyncio.wait([a])  # that of the text of the kit before this one
+    a = call("look", __name__, "keep", [rows])
+    me.jobs_kept = a.id
+    try: await shield(a)
+    except Refused:
+      if len(unsaved) == n: raise  # else what came meanwhile is written
     finally: del unsaved[:n]
 
 def shield(a): return asyncio.shield(a)  # a kit that loads anew ends its tasks, and what they wait for goes on
 
 @on("call")
 def _hear(kind, name="", *_):
-  if kind not in ("stop", "pause", "resume") or name not in me.jobs: return
-  job = me.jobs[name]
-  if kind == "stop": del me.jobs[name]; held.discard(name); timers.pop(name).cancel(); _keep()
-  elif kind == "resume" and job["due"] and job["due"] < loop.time() and not job["once"]: start(_resumes, name)  # who paused it wanted no run, so nothing is made up for
-  else: _times(name)
+  if kind == "stop" and name in me.jobs: del me.jobs[name]; held.discard(name); timers.pop(name).cancel(); _keep()
+  if kind not in ("pause", "resume"): return
+  for id, job in me.jobs.items():  # with no name the agent itself is meant, and all of its jobs
+    if name not in ("", id): continue
+    if kind == "resume" and job["due"] and job["due"] < loop.time() and not job["once"]: start(_resumes, id)  # who paused it wanted no run, so nothing is made up for
+    else: _times(id)
 
 async def _resumes(id):
   await _next(me.jobs[id])
@@ -168,10 +183,10 @@ def _copied():
 @on("begin")
 def _again(*_):
   live = {one.get_name() for one in asyncio.all_tasks()}
-  for id, job in me.jobs.items():
+  for id, job in [*me.jobs.items()]:  # _over() takes the oldest that are over
     if _runs(job) and id not in live:
       if not job["own"] and job["ask"] in calls: _runs_on(id, job)
-      else: job["run"][1:] = loop.time(), "furb began anew while it ran", True
-    _times(id)
+      else: _over(id, job, "furb began anew while it ran")
+  for id in [*me.jobs]: _times(id)
 
 _again()

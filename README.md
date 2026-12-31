@@ -1,13 +1,39 @@
-# Schedule, a kit of [furb](https://github.com/uael/furb2)
+# Schedule
 
-Work begins at its time, with no word from you.
+Lets your agent start work at a time that you name. That can be once, every 20 minutes, or each weekday at nine.
 
-To begin, type `/install uael/furb-schedule`.
+<img src="window.webp" width="760" alt="The list that /schedule opens: three jobs, how often each one runs, and when it comes next.">
 
-| You want | Do |
-|---|---|
-| something read, checked or written each morning | say it as you would to a person: `Read the new issues each weekday at nine and tell me what is urgent` |
-| a word later, once | `Remind me at 17:30 to call Ann` |
-| to see what begins by itself, when it comes next, and how its last run ended | `/schedule`. There enter runs one now, `p` pauses it and goes on, and `x` ends it |
+It's a kit for [furb](https://github.com/uael/furb). In a session, type:
 
-A job lives in the session that planned it, and a copy of that session takes none. What was missed while the machine was off comes once. Where no judgment is needed, the agent plans a little program of its own, which costs nothing until it finds something. A job that fails three times over half an hour tells you so.
+```
+/install schedule
+```
+
+## Plan something
+
+Say it in your own words:
+
+- `Read the new issues each weekday at nine and tell me what is urgent`
+- `Remind me at 17:30 to call Ann`
+- `Look every 20 minutes whether the deploy went through`
+
+The agent does it in the session where you asked, so it knows what you talked about there. You can close the window, but the machine has to be on. Whatever came due while it was off runs once, as soon as it's back.
+
+`/schedule` lists the jobs of all your sessions, with the next time and how the last run went.
+
+| Key in the list | What it does |
+| --- | --- |
+| `enter` | runs the job now. Its next time stays |
+| `p` | pauses the job, or lets it go on |
+| `x` | ends it |
+
+## What it costs
+
+A run asks the model, just like a message from you. If the job only checks something, such as the deploy above, the agent can write a small program for it. That runs for free, and the model is only asked once there is something to say.
+
+## Limits
+
+- There are no monthly jobs and no cron lines.
+- When a job fails, you hear about it after the third time in a row, half an hour after the first at the earliest.
+- A copy of a session doesn't take the jobs along.

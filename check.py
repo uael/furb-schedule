@@ -25,6 +25,11 @@ def found(w):
   w.put("a.txt", "it came")
   assert "news() gives: it came" in w.go("+5")
 
+def gone(w):
+  """A job whose def is gone from the memory of the agent says so, and what brings it back"""
+  w.go("def news(): return 'it came'\nawait schedule(news, every='1h')\ndel news")
+  assert "news() is gone from your memory" in (got := w.go("+3700")) and "now='job1'" in got, got
+
 def called(w):
   """Words that only name or call a def of the agent are that def, so no model is asked, and all others stay words"""
   w.go("def news(): return 'it came'\nfor one in 'news', 'await news()', 'olds()': await schedule(one, every='1h')")
@@ -36,7 +41,9 @@ def renewed(w):
   w.go("async def long():\n  await asyncio.sleep(60)\n  return 'it held'\nfor one in long, 'Look': await schedule(one, every='1h')")
   w.go("+3601")
   name = next(iter(w.kits))
-  for _ in "12": w.step("set", w.loads(name, (w.kits[name] / "agent.py").read_text()))
+  for _ in "12":
+    w.step("set", w.loads(name, (w.kits[name] / "agent.py").read_text()))
+    assert sum("keep" in one for one in w.open.values()) == 1, "the jobs are written one at a time"
   assert "long() gives: it held" in w.go("+60")
   w.go("forget()")
   w.go(f"answer('All is well', '{owed(w)}')")
@@ -52,15 +59,36 @@ def late(w):
   assert w.past().count("minutes late") == 1 and len(w.heap.furb.asks) == 1
 
 def pauses(w):
-  """Paused it does not come, after that nothing is made up for, and its end is its end"""
+  """Paused it does not come, nor while its agent is paused, after that nothing is made up for, and its end is its end"""
   w.go("await schedule('Look', every='20m')")
-  w.go("/pause('job1')")
-  assert "Look" not in w.go("+5000") and kept(w)[0]["paused"]
-  w.go("/resume('job1')")
-  assert "Look" not in w.go("+600")
-  assert "Look\n" in w.go("+1200")
+  for name in "'job1'", "":
+    w.go(f"/pause({name})")
+    assert "Look" not in w.go("+5000") and kept(w)[0]["paused"] == bool(name)
+    w.go(f"/resume({name})")
+    assert "Look" not in w.go("+100")
+    assert "Look\n" in w.go("+1200")
+    w.go(f"answer('Seen', '{owed(w)}')")
   w.go("/stop('job1')")
   assert not kept(w)
+
+def cut(w):
+  """A run that furb ends, as one that computed without end, has failed: its agent hears so, the window has it, and the next one comes"""
+  w.go("def looks(): return 'it came'")
+  w.go("await schedule(looks, every='1h')")
+  got = w.go("await schedule(now='job1'), [one.cancel() for one in asyncio.all_tasks() if one.get_name() == 'job1']")
+  assert "looks() failed: furb cut it off" in got and "it came" not in got and kept(w)[0]["run"][3], got
+  assert "it came" in w.go("+3700")
+
+def sixth(w):
+  """One that a new memory cut beside five that are over ends no list: the oldest goes, and those that are due come"""
+  w.go("def looks(): return 'it came'\ndef ends(): pass\nasync def waits(): await bash('sleep 9000')")
+  for n in range(5): w.go("await schedule(ends, after='1s')\nprint('one')"), w.go("+5")
+  w.do_bash = lambda *_: None
+  w.go("await schedule(waits, after='1s')\nawait schedule(looks, every='1h')")
+  w.go("+5")
+  w.go("forget()")
+  got = w.go("print(await schedule())")
+  assert "Error" not in w.past() and "waits() failed: furb began anew" in w.past() and "job1," not in got and "job6, once: waits(). Next: over. Last: Thu 01 January at 01:00, failed: furb began anew" in got and "it came" in w.go("+3700"), w.past()
 
 def fails(w):
   """A job that fails says nothing to people until it did so three times, and then once"""
@@ -73,10 +101,14 @@ def fails(w):
   assert len(w.said) == 1 and "failed 3 times" in w.said[0], w.said
 
 def knows(w):
-  """From its start an agent has its jobs by name, each with what comes, when, and how it ended"""
+  """From its start an agent has its jobs by name, each with what comes, when, and how it ended, and one that is over in short"""
+  w.go("await schedule('Look ' * 99, after='20m')")
+  w.go("+1300")
+  w.go(f"answer('Seen', '{owed(w)}')")
   w.go("await schedule('Read the issues', every='day', at='09:00')")
   w.go("forget()")
-  assert "Read the issues, each day at 09:00" in w.go("print(jobs_now['job1']['what'], jobs_now['job1']['when'], sep=', ')")
+  past = w.past()
+  assert "job2, each day at 09:00: Read the issues. Next: " in past and "ended: Seen" in past and past.count("Look ") < 50, past
 
 def says(w):
   """When a job comes stands there as a person says it, for each way to give it"""
@@ -94,11 +126,13 @@ def copied(w):
   assert "Its own" in w.go("+5000")
 
 LAWS = {
-  knows: ("{id: _job(id) for id in me.jobs}", "_line('job1')"),
+  knows: [('later\\nawait schedule()"', 'later"'), ('job["due"] or _runs(job) else', "1 else")],
   wakes: ('time.localtime(at).tm_wday in days): return at', 'time.localtime(at).tm_wday in days): return after + 60'), found: ("else str(got)", "else 'nothing'"),
-  renewed: [("run.__module__ = id", "pass"), ("and id not in live", ""), ("_runs_on(id, job)\n      else", "pass\n      else")],
+  renewed: [("if a := calls.get(me.jobs_kept)", "if a := None"), ("name=id)", "name=__name__)"), ("and id not in live", ""), ("_runs_on(id, job)\n      else", "pass\n      else")],
+  cut: ("task.cancelled() and", "None and"), sixth: ("in [*me.jobs.items()]:  #", "in me.jobs.items():  #"),
+  gone: ("if not callable(own", "if None and not callable(own"),
   called: ("callable(names.get(said[1]))", "None"),
-  late: ("late > 120", "late > 99999"), pauses: ('kind == "resume" and job["due"]', 'kind == "resume" and not job["due"]'), fails: ("bad[0] > 2", "bad[0] > 0"), copied: ('me.jobs_of == (of := vars(me).get("of", ""))', "True"), says: ('"s" * (n > 1)', '""'),
+  late: ("late > 120", "late > 99999"), pauses: [('kind == "resume" and job["due"]', 'kind == "resume" and not job["due"]'), ('and not {"", id} & held', "and id not in held")], fails: ("bad[0] > 2", "bad[0] > 0"), copied: ('me.jobs_of == (of := vars(me).get("of", ""))', "True"), says: ('"s" * (n > 1)', '""'),
 }
 WINDOW = r"""schedule real 9 | /schedule has what begins by itself and when, how the last run ended, and a press starts, pauses or ends it
 model def spent_today():\n  "What the day cost"\nawait schedule(spent_today, every="day", at="19:00")\nawait schedule("Read the new issues", every="weekdays", at="09:00"); say("I read them each weekday")
@@ -125,7 +159,7 @@ gone/20 paused
 press x end it
 see It never runs again
 key enter
-gone/20 Read the new issues
+gone/20 each weekday at 09:00
 key esc
 see Run now “Read the new issues”
 gone schedule(now"""
