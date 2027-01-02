@@ -10,15 +10,17 @@ timers, unsaved = {}, []
 
 async def schedule(what="", every="", at="", after="", now=""):
   """Get work at a time with no word from anybody. Then you owe an answer to these words: say in it how it ended, in one line that people read, or Refused(why). What needs no judgment is a def of yours in place of the words: it runs with no model, and wakes you only with what it returns.
-  every="20m", or "day", "weekdays" or "mon,thu" with at="09:00" on the clock of the person. Once: after="20m", at="17:30" or at="2026-12-28 09:00". It gives its name, such as job1, which stop(), pause() and resume() take. schedule() lists them with how each last run ended, and now="job1" runs one at once. What was missed, as while the machine was off, comes once."""
+  every="20m", or "day", "weekdays" or "mon,thu" with at="09:00" on the clock of the person. Once: after="20m", at="17:30" or at="2026-12-28 09:00". It gives its name, such as job1, which stop(), pause() and resume() take. schedule() lists them, a short line each, schedule("job1") has one whole, and now="job1" runs one at once. What was missed, as while the machine was off, comes once."""
   _copied()
   if now:
     if now not in me.jobs: raise Refused(f"No job is called {now}: {', '.join(me.jobs) or 'none is set'}")
     return _begins(now)
+  if str(what) in me.jobs and not (every or at or after): return _line(str(what), whole=True)
   if not what: return "\n".join(_line(id) for id in me.jobs) or "Nothing is planned"
   if (said := re.fullmatch(r"\s*(?:await\s+)?(\w+)(?:\(\))?\s*", str(what))) and callable(names.get(said[1])): what = names[said[1]]  # words that only name or call a def mean it
   own = callable(what)
-  if own and names.get(what.__name__) is not what: raise Refused("The def must stand under its own name, so that it is found again after a compact")
+  verb = own and names.get(what.__name__) is not what
+  if verb and verbs.get(what.__name__) is not what: raise Refused("The def must stand under its own name, so that it is found again after a compact")
   span, days = _span(after or every), _days(every)
   time_ = re.fullmatch(r"(?:(\d{4})-(\d\d?)-(\d\d?)[ T])?(\d\d?):(\d\d)", at)
   date = [int(n) for n in time_.groups()[:3]] if time_ and time_[1] else None
@@ -26,12 +28,12 @@ async def schedule(what="", every="", at="", after="", now=""):
   if every and span and span < (1 if own else 60): raise Refused("Words come at most once a minute. For more give a def, which needs no model")
   me.jobs_made += 1
   id = f"job{me.jobs_made}"
-  job = {"what": what.__name__ if own else str(what), "own": own, "about": (what.__doc__ or "").split("\n")[0] if own else "", "every": span if every else 0,
+  job = {"what": what.__name__ if own else str(what), "own": own, "verb": verb, "about": (what.__doc__ or "").split("\n")[0] if own else "", "every": span if every else 0,
     "once": not every, "days": days, "date": date, "clock": time_ and [int(n) for n in time_.groups()[3:]], "due": loop.time() + span if span else None, "run": None, "bad": None}
   if time_: await _next(job)
   me.jobs[id] = job
   _times(id)
-  tell(id, _line(id))
+  tell(id, _line(id, whole=True))
   return id
 
 def _span(said):
@@ -66,15 +68,13 @@ def _form(job):
 def _at(then): return time.strftime("%a %d %B at %H:%M", time.localtime(then))
 def _runs(job): return bool(job["run"]) and job["run"][1] is None
 
-def _job(id):
+def _line(id, whole=False):
+  """A short line, or with all its words and all of how it ended."""
   job, run = me.jobs[id], me.jobs[id]["run"]
-  said = job["what"] + "()" * job["own"]
-  return {"what": said if job["due"] or _runs(job) else shorten(said, 200), "when": _form(job), "next": "paused" if {"", id} & held else _at(job["due"]) if job["due"] else "over"} | (
-    {} if not run else {"last": "runs now" if _runs(job) else f"{_at(run[0])}, {'failed' if run[3] else 'ended'}: {shorten(run[2], 300) or 'with no word'}"})
-
-def _line(id):
-  one = _job(id)
-  return f"{id}, {one['when']}: {one['what']}. Next: {one['next']}" + (f". Last: {one['last']}" if "last" in one else "")
+  def cut(said, most): return said if whole or len(one := " ".join(said.split())) <= most else one[:most] + "…"
+  line = f"{id}, {_form(job)}: {cut(job['what'] + '()' * job['own'], 40)}. Next: {'paused' if {'', id} & held else _at(job['due']) if job['due'] else 'over'}"
+  if not run: return line
+  return line + ". Last: " + ("runs now" if _runs(job) else f"{_at(run[0])}, {'failed' if run[3] else 'ended'}: {cut(run[2], 30) or 'with no word'}")
 
 def _times(id):
   """Its timer begins anew."""
@@ -117,7 +117,9 @@ async def _ends(id, job):
   try:
     if job["own"]:
       program.set(id)  # so it is held to what holds the programs of the agent
-      if not callable(own := names.get(job["what"])): raise Refused(f"{job['what']}() is gone from your memory. Write it again or turn on the skill that brings it, then schedule(now={id!r}) runs it")
+      own, lost = names.get(job["what"]), lambda one: not callable(one) or getattr(one, "__name__", "")[:5] == "lost "  # the newest text, or the class that stands for what a new memory lost
+      if job.get("verb", lost(own)): own = verbs.get(job["what"])  # jobs from before 1 January 2027 do not say which
+      if lost(own): raise Refused(f"{job['what']}() is gone from your memory. Write it again or turn on the skill that brings it, then schedule(now={id!r}) runs it")
       if inspect.isawaitable(got := own()): got = await got
     else: got = await shield(calls[job["ask"]])
     run[2] = "" if got is None else str(got)

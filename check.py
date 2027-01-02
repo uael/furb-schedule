@@ -17,18 +17,21 @@ def wakes(w):
   assert "When?" in w.go("await schedule('Pay', every='month', at='09:00')"), "a month is no Monday"
 
 def found(w):
-  """A def of the agent runs with no model, and wakes it only with what it returns, also after a compact"""
+  """A def of the agent or of a kit runs with no model, and wakes it only with what it returns, also after a compact"""
   w.go("async def news():\n  return (await read('a.txt')).strip() or None")
   w.go("await schedule(news, every='5s')")
   w.go("forget()")
   assert "#turn" not in w.go("+20")
   w.put("a.txt", "it came")
   assert "news() gives: it came" in w.go("+5")
+  w.go("stop('job1')\nfor _ in 1, 2: await schedule(schedule, every='1h')\ndel me.jobs['job3']['verb']")  # as an older kit kept it
+  assert (got := w.go("+3700")).count("schedule() gives: ") == 2, got
 
 def gone(w):
   """A job whose def is gone from the memory of the agent says so, and what brings it back"""
-  w.go("def news(): return 'it came'\nawait schedule(news, every='1h')\ndel news")
-  assert "news() is gone from your memory" in (got := w.go("+3700")) and "now='job1'" in got, got
+  for n, name, lost in (1, "news", "del news"), (2, "news", "news = type('lost news', (), {})"), (3, "bash", "del bash"), (4, "json", "import json"):  # a verb of that name is another one
+    w.go(f"def {name}(): return 'it came'\nawait schedule({name}, every='1h')\n{lost}")
+    assert f"{name}() is gone from your memory" in (got := w.go("+3700")) and f"now='job{n}'" in got, got
 
 def called(w):
   """Words that only name or call a def of the agent are that def, so no model is asked, and all others stay words"""
@@ -101,14 +104,15 @@ def fails(w):
   assert len(w.said) == 1 and "failed 3 times" in w.said[0], w.said
 
 def knows(w):
-  """From its start an agent has its jobs by name, each with what comes, when, and how it ended, and one that is over in short"""
+  """From its start an agent has its jobs by name, each in a short line with what comes, when and how it ended, and one whole by its name"""
   w.go("await schedule('Look ' * 99, after='20m')")
   w.go("+1300")
   w.go(f"answer('Seen', '{owed(w)}')")
   w.go("await schedule('Read the issues', every='day', at='09:00')")
   w.go("forget()")
   past = w.past()
-  assert "job2, each day at 09:00: Read the issues. Next: " in past and "ended: Seen" in past and past.count("Look ") < 50, past
+  assert "job2, each day at 09:00: Read the issues. Next: " in past and "ended: Seen" in past and past.count("Look ") < 20, past
+  assert w.go("print(await schedule('job1'))").count("Look ") > 90
 
 def says(w):
   """When a job comes stands there as a person says it, for each way to give it"""
@@ -126,11 +130,11 @@ def copied(w):
   assert "Its own" in w.go("+5000")
 
 LAWS = {
-  knows: [('later\\nawait schedule()"', 'later"'), ('job["due"] or _runs(job) else', "1 else")],
-  wakes: ('time.localtime(at).tm_wday in days): return at', 'time.localtime(at).tm_wday in days): return after + 60'), found: ("else str(got)", "else 'nothing'"),
+  knows: [('later\\nawait schedule()"', 'later"'), ("if whole or", "if 1 or"), ("_line(str(what), whole=True)", "_line(str(what))")],
+  wakes: ('time.localtime(at).tm_wday in days): return at', 'time.localtime(at).tm_wday in days): return after + 60'), found: [("else str(got)", "else 'nothing'"), ('"verb": verb', '"verb": False'), ('"verb", lost(own)', '"verb"')],
   renewed: [("if a := calls.get(me.jobs_kept)", "if a := None"), ("name=id)", "name=__name__)"), ("and id not in live", ""), ("_runs_on(id, job)\n      else", "pass\n      else")],
   cut: ("task.cancelled() and", "None and"), sixth: ("in [*me.jobs.items()]:  #", "in me.jobs.items():  #"),
-  gone: ("if not callable(own", "if None and not callable(own"),
+  gone: [('[:5] == "lost "', '[:5] == "9"'), ("not callable(one)", "one is None"), ('job.get("verb", lost(own))', "lost(own)")],
   called: ("callable(names.get(said[1]))", "None"),
   late: ("late > 120", "late > 99999"), pauses: [('kind == "resume" and job["due"]', 'kind == "resume" and not job["due"]'), ('and not {"", id} & held', "and id not in held")], fails: ("bad[0] > 2", "bad[0] > 0"), copied: ('me.jobs_of == (of := vars(me).get("of", ""))', "True"), says: ('"s" * (n > 1)', '""'),
 }
